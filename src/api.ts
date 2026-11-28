@@ -1,0 +1,85 @@
+// Everything the portal knows comes from these calls to the Shulman backend
+// (through this site's /api/portal proxy). Nothing is stored in the browser.
+export type Location = { id: string; name: string; brand: string; address: string };
+export type Product = {
+  id: string; name: string; category: string; sku: string;
+  sizes: string[]; stocks: string[]; finishes: string[]; quantities: number[];
+  prices: Record<string, Record<string, number>>;
+  doubleSidedPercent: number; stockAdders: Record<string, number>; finishAdders: Record<string, number>;
+};
+export type Catalog = {
+  group: { id: string; name: string };
+  user: { name: string; role: "manager" | "orderer"; username: string };
+  locations: Location[];
+  settings: { rushPercent: number; taxPercent: number; taxExempt: boolean; approverEmail: string; delivery: string };
+  products: Product[];
+};
+export type PortalUser = { id: string; name: string; username: string; role: string; mustChange: boolean };
+export type Totals = { priced: boolean; subtotal: number | null; rushFee: number | null; tax: number | null; total: number | null };
+export type OrderLine = {
+  productId: string; name: string; sku: string; quantity: number; size: string; stock: string; finish: string;
+  doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null;
+  status: string; tracking: string; receivedBy: string; releasedAt: string;
+};
+export type Order = {
+  id: string; createdAt: string; location: Location; orderedBy: string; po: string; rush: boolean; neededBy: string; notes: string;
+  totals: Totals; lines: OrderLine[]; status: string; complete: boolean; invoiceNo: string;
+};
+export type CartLine = {
+  key: string; productId: string; name: string; quantity: number; size: string; stock: string; finish: string;
+  doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null;
+};
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
+async function call<T>(action: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch("/api/portal/" + action, body === undefined
+      ? { cache: "no-store", credentials: "same-origin" }
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
+  } catch { throw new ApiError("No connection. Check your internet and try again.", 0); }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(data?.error || "Something went wrong. Please try again.", response.status);
+  return data as T;
+}
+
+export const api = {
+  session: () => call<{ user: PortalUser; group: { id: string; name: string } }>("session"),
+  login: (username: string, password: string) => call<{ user: PortalUser; group: { id: string; name: string } }>("login", { username, password }),
+  logout: () => call<{ ok: true }>("logout", {}),
+  changePassword: (password: string) => call<{ ok: true }>("password", { password }),
+  catalog: () => call<Catalog>("catalog"),
+  orders: () => call<{ orders: Order[] }>("orders"),
+  placeOrder: (order: unknown) => call<{ order: Order }>("orders", order),
+  invoiceUrl: (orderId: string) => "/api/portal/invoice?order=" + encodeURIComponent(orderId),
+};
+
+/** The same price rule the backend uses, so the cart shows what the order will cost. The backend's figure is final. */
+export function priceLine(product: Product, line: { size: string; quantity: number; stock: string; finish: string; doubleSided: boolean }): number | null {
+  const base = product.prices?.[line.size]?.[String(line.quantity)];
+  if (base === undefined) return null;
+  const sided = line.doubleSided ? (base * product.doubleSidedPercent) / 100 : 0;
+  return Math.round((base + sided + (product.stockAdders[line.stock] || 0) + (product.finishAdders[line.finish] || 0)) * 100) / 100;
+}
+export function orderTotals(lines: { price: number | null }[], rush: boolean, settings: Catalog["settings"]): Totals {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (!lines.length || lines.some((l) => l.price === null)) return { priced: false, subtotal: null, rushFee: null, tax: null, total: null };
+  const subtotal = round(lines.reduce((sum, l) => sum + (l.price as number), 0));
+  const rushFee = rush ? round((subtotal * settings.rushPercent) / 100) : 0;
+  const tax = settings.taxExempt ? 0 : round(((subtotal + rushFee) * settings.taxPercent) / 100);
+  return { priced: true, subtotal, rushFee, tax, total: round(subtotal + rushFee + tax) };
+}
+export const usd = (n: number | null | undefined) =>
+  n === null || n === undefined ? "To be priced" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
+
+/** Where to follow a shipment, from the tracking number's format. */
+export function trackingUrl(tracking: string): string {
+  const n = encodeURIComponent(tracking);
+  if (/^1Z[A-Z0-9]{16}$/.test(tracking)) return "https://www.ups.com/track?loc=en_US&tracknum=" + n;
+  if (/^(\d{12}|\d{15}|\d{20})$/.test(tracking)) return "https://www.fedex.com/fedextrack/?trknbr=" + n;
+  if (/^9[1-5]\d{18,24}$/.test(tracking)) return "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + n;
+  return "https://www.ups.com/track?loc=en_US&tracknum=" + n;
+}
