@@ -20,7 +20,8 @@ export type OrderLine = {
   productId: string; name: string; sku: string; quantity: number; size: string; stock: string; finish: string;
   doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null;
   status: string; tracking: string; receivedBy: string; releasedAt: string;
-  files: { name: string; size: number }[];
+  files: UploadedFile[];
+  proof: null | { name: string; round: number; sentAt: string; decision: "" | "approved" | "changes"; decidedBy: string; decidedAt: string; comments: string };
 };
 export type Order = {
   id: string; createdAt: string; location: Location; orderedBy: string; po: string; rush: boolean; neededBy: string; notes: string;
@@ -56,6 +57,8 @@ export const api = {
   catalog: () => call<Catalog>("catalog"),
   orders: () => call<{ orders: Order[] }>("orders"),
   placeOrder: (order: unknown) => call<{ order: Order }>("orders", order),
+  proofUrl: (orderId: string, item: number) => `/api/portal/proof?order=${encodeURIComponent(orderId)}&item=${item}`,
+  decideProof: (orderId: string, line: number, round: number, decision: "approved" | "changes", comments = "") => call<{ ok: true }>("proof", { orderId, line, round, decision, comments }),
   invoiceUrl: (orderId: string) => "/api/portal/invoice?order=" + encodeURIComponent(orderId),
 };
 

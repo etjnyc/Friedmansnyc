@@ -4,7 +4,7 @@
 // Set PORTAL_BACKEND_ORIGIN in this Netlify site's environment variables to
 // the Shulman backend (https://…). Without it the portal says it is not
 // connected; it never guesses a backend.
-const ACTIONS = new Set(['login', 'logout', 'session', 'password', 'catalog', 'orders', 'invoice', 'upload']); // never "admin"
+const ACTIONS = new Set(['login', 'logout', 'session', 'password', 'catalog', 'orders', 'invoice', 'upload', 'proof']); // never "admin"
 const read = name => { try { const v = globalThis.Netlify?.env?.get?.(name); if (v !== undefined) return v; } catch { /* not on Netlify */ } return globalThis.process?.env?.[name]; };
 
 export function backendOrigin() {
@@ -38,7 +38,7 @@ export default async request => {
   try { upstream = await fetch(backend + '/api/portal/' + action + url.search, {method: request.method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(25000)}); }
   catch { return reply(503, 'The ordering system is temporarily unavailable. Please try again.'); }
   const out = new Headers({'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff'});
-  for (const name of ['content-type', 'set-cookie', 'x-robots-tag']) if (upstream.headers.get(name)) out.set(name, upstream.headers.get(name));
+  for (const name of ['content-type', 'set-cookie', 'x-robots-tag', 'content-disposition', 'content-length', 'content-security-policy']) if (upstream.headers.get(name)) out.set(name, upstream.headers.get(name));
   return new Response(upstream.body, {status: upstream.status, headers: out});
 };
 

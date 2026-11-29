@@ -101,6 +101,8 @@ export default function Portal() {
         {phase === "signedOut" ? <SignIn problem={problem} onSignedIn={async (u) => { setUser(u); setProblem(""); if (u.mustChange) setPhase("mustChange"); else { setPhase("loading"); try { await loadAll(); } catch (e) { fail(e); } } }} /> : null}
         {phase === "mustChange" ? <ChoosePassword first onDone={async () => { setPhase("loading"); try { await loadAll(); } catch (e) { fail(e); } }} /> : null}
         {phase === "ready" && catalog ? (
+          <>
+          <Attention orders={orders} onOpen={() => setTab("orders")} />
           <Tabs value={tab} onValueChange={setTab} className="mt-6">
             <TabsList className="grid w-full grid-cols-3 rounded-xl border bg-white/70">
               <TabsTrigger value="order" className="min-h-10">Order{cart.length ? ` (${cart.length})` : ""}</TabsTrigger>
@@ -111,17 +113,31 @@ export default function Portal() {
               <OrderTab catalog={catalog} cart={cart} setCart={setCart} onPlaced={async () => { setCart([]); await refreshOrders(); }} onAuthError={fail} showOrders={() => setTab("orders")} />
             </TabsContent>
             <TabsContent value="orders" className="mt-6">
-              <OrdersTab orders={orders} catalog={catalog} onReorder={(lines) => { setCart((prev) => [...prev, ...lines]); setTab("order"); }} />
+              <OrdersTab orders={orders} catalog={catalog} onChanged={refreshOrders} onReorder={(lines) => { setCart((prev) => [...prev, ...lines]); setTab("order"); }} />
             </TabsContent>
             <TabsContent value="account" className="mt-6">
               <AccountTab catalog={catalog} user={user} />
             </TabsContent>
           </Tabs>
+          </>
         ) : null}
       </main>
       <footer className="border-t bg-white/60">
         <div className="mx-auto max-w-6xl px-4 py-4 text-sm text-slate-500">© {new Date().getFullYear()} Shulman Paper &amp; Printing · Print ordering</div>
       </footer>
+    </div>
+  );
+}
+
+/** What needs this person now: proofs to approve, and orders that are ready or on their way. */
+function Attention({ orders, onOpen }: { orders: Order[] | null; onOpen: () => void }) {
+  const proofs = (orders || []).filter((o) => o.lines.some((l) => l.proof && !l.proof.decision));
+  const ready = (orders || []).filter((o) => !o.complete && o.lines.some((l) => l.status === "Ready" || l.status === "Out for delivery"));
+  if (!proofs.length && !ready.length) return null;
+  return (
+    <div className="mt-4 grid gap-2">
+      {proofs.length ? <button type="button" onClick={onOpen} className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900"><strong>{proofs.length === 1 ? `A proof is waiting for your approval (${proofs[0].id})` : `${proofs.length} orders have proofs waiting for your approval`}</strong> · open My orders</button> : null}
+      {ready.length ? <button type="button" onClick={onOpen} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left text-sm text-emerald-800"><strong>{ready.map((o) => o.id).join(", ")}</strong> {ready.length === 1 ? "is" : "are"} ready or on the way · open My orders</button> : null}
     </div>
   );
 }
@@ -366,7 +382,7 @@ function stageIndex(status: string) {
   if (status === "In production") return 1;
   return 0;
 }
-function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; catalog: Catalog; onReorder: (lines: CartLine[]) => void }) {
+function OrdersTab({ orders, catalog, onReorder, onChanged }: { orders: Order[] | null; catalog: Catalog; onReorder: (lines: CartLine[]) => void; onChanged: () => Promise<void> }) {
   if (!orders) return <p className="text-sm text-slate-500">Loading your orders…</p>;
   if (!orders.length) return <Card className="rounded-2xl"><CardContent className="p-6 text-sm text-slate-500">No orders yet. When you place one it appears here with its status.</CardContent></Card>;
   return (
@@ -376,7 +392,7 @@ function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; cat
         const reorder = order.lines.flatMap((line) => {
           const product = catalog.products.find((p) => p.id === line.productId);
           if (!product || !product.sizes.includes(line.size) || !product.quantities.includes(line.quantity)) return [];
-          return [{ key: newId(), productId: line.productId, name: product.name, quantity: line.quantity, size: line.size, stock: line.stock, finish: line.finish, doubleSided: line.doubleSided, proofRequired: line.proofRequired, notes: "", price: priceLine(product, line), files: [] }];
+          return [{ key: newId(), productId: line.productId, name: product.name, quantity: line.quantity, size: line.size, stock: line.stock, finish: line.finish, doubleSided: line.doubleSided, proofRequired: line.proofRequired, notes: "", price: priceLine(product, line), files: line.files || [] }];
         });
         return (
           <Card key={order.id} className="rounded-2xl">
@@ -391,13 +407,14 @@ function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; cat
               <ol className="grid grid-cols-4 gap-1 text-center text-xs" aria-label={`Progress: ${order.status}`}>
                 {STAGES.map((name, i) => <li key={name}><div className={`h-1.5 rounded-full ${i <= stage ? "bg-slate-900" : "bg-slate-200"}`} /><div className={`mt-1 ${i <= stage ? "font-semibold text-slate-900" : "text-slate-400"}`}>{name}</div></li>)}
               </ol>
-              {waiting ? <Notice tone="info">We are waiting for a proof to be approved. Check the approver’s email for the proof link.</Notice> : null}
+              {waiting && !order.lines.some((l) => l.proof && !l.proof.decision) ? <Notice tone="info">{order.lines.some((l) => l.proof?.decision === "changes") ? "Shulman is working on the changes you asked for. A new proof will appear here." : "Shulman is preparing your proof. It will appear here for approval."}</Notice> : null}
               <ul className="grid gap-2">
                 {order.lines.map((line, i) => (
                   <li key={i} className="rounded-xl border p-3 text-sm leading-snug">
                     <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{line.quantity.toLocaleString()} × {line.name}</span><span className="font-semibold">{usd(line.price)}</span></div>
                     <div className="text-slate-500">{[line.size, line.stock, line.finish && !/^none$/i.test(line.finish) ? line.finish : "", line.doubleSided ? "Two-sided" : ""].filter(Boolean).join(" · ")}</div>
                     {line.files?.length ? <div className="text-slate-500"><Paperclip className="mr-1 inline h-3.5 w-3.5" />{line.files.map((f) => f.name).join(", ")}</div> : null}
+                    {line.proof ? <ProofBox orderId={order.id} item={i + 1} proof={line.proof} onChanged={onChanged} /> : null}
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600"><span>{line.status}</span>
                       {line.tracking ? <a className="inline-flex items-center gap-1 font-medium text-slate-900 underline" href={trackingUrl(line.tracking)} target="_blank" rel="noopener"><Truck className="h-3.5 w-3.5" />Track {line.tracking}</a> : null}
                       {line.receivedBy ? <span>Received by {line.receivedBy}</span> : null}</div>
@@ -415,6 +432,32 @@ function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; cat
           </Card>
         );
       })}
+    </div>
+  );
+}
+
+function ProofBox({ orderId, item, proof, onChanged }: { orderId: string; item: number; proof: NonNullable<Order["lines"][number]["proof"]>; onChanged: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false), [comments, setComments] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function decide(decision: "approved" | "changes") {
+    if (decision === "changes" && !comments.trim()) return setError("Tell us what to change.");
+    setBusy(true); setError("");
+    try { await api.decideProof(orderId, item, proof.round, decision, comments.trim()); setAsking(false); setComments(""); await onChanged(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Your answer was not saved."); if (e instanceof ApiError && e.status === 409) await onChanged(); }
+    finally { setBusy(false); }
+  }
+  const link = <a className="font-medium text-slate-900 underline" href={api.proofUrl(orderId, item)} target="_blank" rel="noopener"><FileText className="mr-1 inline h-3.5 w-3.5" />{proof.name}</a>;
+  if (proof.decision === "approved") return <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-emerald-800"><Check className="mr-1 inline h-4 w-4" />Proof {proof.round} approved by {proof.decidedBy} · {day(proof.decidedAt)} · {link}</div>;
+  if (proof.decision === "changes") return <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-700">Changes requested on proof {proof.round} by {proof.decidedBy}: “{proof.comments}” · {link}</div>;
+  return (
+    <div className="mt-2 grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+      <div className="font-semibold text-amber-900">Proof {proof.round} is ready for your approval</div>
+      <div>{link} <span className="text-slate-500">· sent {day(proof.sentAt)}</span></div>
+      {asking ? <Textarea rows={3} className="rounded-xl bg-white text-base" maxLength={1500} value={comments} onChange={(e) => setComments(e.target.value)} placeholder="What should we change?" aria-label="What should we change?" /> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <div className="flex flex-wrap gap-2">
+        {asking ? <><Button className="h-10 rounded-2xl" disabled={busy} onClick={() => decide("changes")}>Send changes</Button><Button variant="outline" className="h-10 rounded-2xl" disabled={busy} onClick={() => { setAsking(false); setError(""); }}>Cancel</Button></>
+          : <><Button className="h-10 rounded-2xl" disabled={busy} onClick={() => decide("approved")}><Check className="mr-1 h-4 w-4" />Approve — print it</Button><Button variant="outline" className="h-10 rounded-2xl" disabled={busy} onClick={() => setAsking(true)}>Request changes</Button></>}
+      </div>
     </div>
   );
 }

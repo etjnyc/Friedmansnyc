@@ -53,4 +53,5 @@ the Shulman site under **Customer portals**.
 
 ## Not built yet
 
-- Approving proofs inside the portal (proofs are approved by the emailed link).
+- Emails (order received, proof ready, ready or shipped). The portal shows
+  these on screen; sending email needs a mail service on the Shulman backend.
