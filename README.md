@@ -48,9 +48,9 @@ npm test
 | `src/components/ui.tsx` | Buttons, cards, tabs and other building blocks |
 | `netlify/functions/portal-proxy.mjs` | Forwards `/api/portal/*` to the backend |
 
+People, locations and the price list are managed by Shulman administrators on
+the Shulman site under **Customer portals**.
+
 ## Not built yet
 
-- Uploading artwork with an order (customers are told to email it for now).
-- A screen for Shulman to edit people and the price list (set up through the
-  backend for now).
 - Approving proofs inside the portal (proofs are approved by the emailed link).

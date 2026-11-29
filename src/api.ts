@@ -20,14 +20,16 @@ export type OrderLine = {
   productId: string; name: string; sku: string; quantity: number; size: string; stock: string; finish: string;
   doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null;
   status: string; tracking: string; receivedBy: string; releasedAt: string;
+  files: { name: string; size: number }[];
 };
 export type Order = {
   id: string; createdAt: string; location: Location; orderedBy: string; po: string; rush: boolean; neededBy: string; notes: string;
   totals: Totals; lines: OrderLine[]; status: string; complete: boolean; invoiceNo: string;
 };
+export type UploadedFile = { id: string; name: string; size: number };
 export type CartLine = {
   key: string; productId: string; name: string; quantity: number; size: string; stock: string; finish: string;
-  doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null;
+  doubleSided: boolean; proofRequired: boolean; notes: string; price: number | null; files: UploadedFile[];
 };
 
 export class ApiError extends Error {
@@ -83,3 +85,26 @@ export function trackingUrl(tracking: string): string {
   if (/^9[1-5]\d{18,24}$/.test(tracking)) return "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + n;
   return "https://www.ups.com/track?loc=en_US&tracknum=" + n;
 }
+
+// ---- artwork upload ---------------------------------------------------------
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_LINE_FILES = 5;
+export const FILE_TYPES = ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.ai,.eps,.psd,.indd,.svg,.zip";
+/** Upload one file in parts; resolves with the saved file. Progress is 0–100. */
+export async function uploadFile(file: File, onProgress: (percent: number) => void = () => undefined): Promise<UploadedFile> {
+  if (file.size > MAX_FILE_BYTES) throw new ApiError(`${file.name} is larger than 20 MB. Send it to your Shulman contact instead.`, 413);
+  if (!file.size) throw new ApiError(`${file.name} is empty.`, 422);
+  const begun = await call<{ id: string; chunkBytes: number }>("upload", { action: "begin", name: file.name, size: file.size });
+  const parts = Math.ceil(file.size / begun.chunkBytes);
+  for (let part = 0; part < parts; part++) {
+    let response: Response;
+    try {
+      response = await fetch(`/api/portal/upload?id=${encodeURIComponent(begun.id)}&part=${part}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: file.slice(part * begun.chunkBytes, (part + 1) * begun.chunkBytes), credentials: "same-origin" });
+    } catch { throw new ApiError("The upload was interrupted. Check your connection and try again.", 0); }
+    if (!response.ok) { const data = await response.json().catch(() => null); throw new ApiError(data?.error || "The upload failed. Please try again.", response.status); }
+    onProgress(Math.round(((part + 1) / parts) * 100));
+  }
+  const done = await call<{ file: UploadedFile }>("upload", { action: "finish", id: begun.id });
+  return { id: done.file.id, name: done.file.name, size: done.file.size };
+}
+export const fileSize = (bytes: number) => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB");

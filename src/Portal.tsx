@@ -3,9 +3,9 @@
 // backend through ./api; nothing here is a placeholder.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Building2, Check, FileText, History, Loader2, LogOut, MapPin, Plus, RotateCcw, Search, ShoppingCart, Trash2, Truck, User, X } from "lucide-react";
+import { Building2, Check, FileText, History, Loader2, LogOut, MapPin, Paperclip, Plus, RotateCcw, Search, ShoppingCart, Trash2, Truck, Upload, User, X } from "lucide-react";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@/components/ui";
-import { api, ApiError, orderTotals, priceLine, trackingUrl, usd, type CartLine, type Catalog, type Order, type PortalUser, type Product } from "./api";
+import { api, ApiError, FILE_TYPES, fileSize, MAX_LINE_FILES, orderTotals, priceLine, trackingUrl, uploadFile, usd, type CartLine, type Catalog, type Order, type PortalUser, type Product, type UploadedFile } from "./api";
 
 type Phase = "loading" | "signedOut" | "mustChange" | "ready";
 const field = "h-11 w-full rounded-2xl border border-slate-300 bg-white px-3 text-base shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400";
@@ -205,7 +205,7 @@ function OrderTab({ catalog, cart, setCart, onPlaced, onAuthError, showOrders }:
     setBusy(true); setError("");
     try {
       const result = await api.placeOrder({ clientId, locationId, rush, neededBy, po, approverEmail: needsApprover ? approver : "", notes,
-        items: cart.map(({ productId, quantity, size, stock, finish, doubleSided, proofRequired, notes: n }) => ({ productId, quantity, size, stock, finish, doubleSided, proofRequired, notes: n })) });
+        items: cart.map(({ productId, quantity, size, stock, finish, doubleSided, proofRequired, notes: n, files }) => ({ productId, quantity, size, stock, finish, doubleSided, proofRequired, notes: n, files: files.map((f) => ({ id: f.id })) })) });
       setPlaced(result.order); setClientId(newId()); setRush(false); setNeededBy(""); setPo(""); setNotes("");
       await onPlaced();
     } catch (e) {
@@ -219,7 +219,7 @@ function OrderTab({ catalog, cart, setCart, onPlaced, onAuthError, showOrders }:
       <CardHeader><CardTitle className="flex items-center gap-2 text-emerald-700"><Check className="h-5 w-5" />Order {placed.id} received</CardTitle>
         <CardDescription>Shulman has your order for {placed.location.name}. You can follow it under My orders.</CardDescription></CardHeader>
       <CardContent className="grid gap-3 p-4">
-        <Notice tone="info"><strong>Artwork:</strong> email your print-ready file to your Shulman contact and put <strong>{placed.id}</strong> in the subject line. Uploading files from this page is coming soon.</Notice>
+        {placed.lines.some((l) => !l.files?.length) ? <Notice tone="info"><strong>Artwork:</strong> {placed.lines.every((l) => !l.files?.length) ? "no" : "not every item has a"} file was attached. If this is not a repeat of earlier work, email the file to your Shulman contact with <strong>{placed.id}</strong> in the subject line.</Notice> : <Notice tone="ok">Your artwork was received with the order.</Notice>}
         <div className="text-sm text-slate-600">{placed.lines.length} item{placed.lines.length === 1 ? "" : "s"} · Total {usd(placed.totals.total)}</div>
         <div className="flex flex-wrap gap-2"><Button className="h-11 rounded-2xl" onClick={() => { setPlaced(null); showOrders(); }}>See my orders</Button><Button variant="outline" className="h-11 rounded-2xl" onClick={() => setPlaced(null)}>Place another order</Button></div>
       </CardContent>
@@ -260,6 +260,7 @@ function OrderTab({ catalog, cart, setCart, onPlaced, onAuthError, showOrders }:
                     <div className="min-w-0 text-sm leading-snug">
                       <div className="font-medium">{line.quantity.toLocaleString()} × {line.name}</div>
                       <div className="text-slate-500">{[line.size, line.stock, line.finish && !/^none$/i.test(line.finish) ? line.finish : "", line.doubleSided ? "Two-sided" : "", line.proofRequired ? "Proof first" : ""].filter(Boolean).join(" · ")}</div>
+                      {line.files.length ? <div className="text-slate-500"><Paperclip className="mr-1 inline h-3.5 w-3.5" />{line.files.map((f) => f.name).join(", ")}</div> : <div className="text-amber-700">No artwork attached</div>}
                       <div className="font-semibold">{usd(line.price)}</div>
                     </div>
                     <button type="button" aria-label={`Remove ${line.name}`} className="grid h-10 w-10 flex-none place-items-center rounded-xl border text-slate-600 hover:bg-slate-50" onClick={() => setCart((prev) => prev.filter((l) => l.key !== line.key))}><Trash2 className="h-4 w-4" /></button>
@@ -300,6 +301,20 @@ function OrderTab({ catalog, cart, setCart, onPlaced, onAuthError, showOrders }:
 function Configurator({ product, onClose, onAdd }: { product: Product; onClose: () => void; onAdd: (line: CartLine) => void }) {
   const [size, setSize] = useState(product.sizes[0]), [stock, setStock] = useState(product.stocks[0] || ""), [finish, setFinish] = useState(product.finishes[0] || "");
   const [quantity, setQuantity] = useState(product.quantities[0]), [doubleSided, setDoubleSided] = useState(false), [proofRequired, setProofRequired] = useState(true), [notes, setNotes] = useState("");
+  const [files, setFiles] = useState<UploadedFile[]>([]), [uploading, setUploading] = useState(""), [uploadError, setUploadError] = useState("");
+  async function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    setUploadError("");
+    for (const file of Array.from(list)) {
+      if (files.length >= MAX_LINE_FILES) { setUploadError(`Attach up to ${MAX_LINE_FILES} files per item.`); break; }
+      try {
+        setUploading(`Uploading ${file.name}…`);
+        const saved = await uploadFile(file, (percent) => setUploading(`Uploading ${file.name} · ${percent}%`));
+        setFiles((prev) => (prev.length >= MAX_LINE_FILES || prev.some((f) => f.id === saved.id) ? prev : [...prev, saved]));
+      } catch (e) { setUploadError(e instanceof Error ? e.message : "The upload failed."); break; }
+    }
+    setUploading("");
+  }
   const price = priceLine(product, { size, quantity, stock, finish, doubleSided });
   const options = (values: string[]) => values.map((v) => ({ value: v, label: v }));
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", onKey); return () => document.removeEventListener("keydown", onKey); }, [onClose]);
@@ -318,13 +333,24 @@ function Configurator({ product, onClose, onAdd }: { product: Product; onClose: 
           {product.finishes.length > 1 || (product.finishes[0] && !/^none$/i.test(product.finishes[0])) ? <Choice id="cfg-finish" label="Finish" value={finish} onChange={setFinish} options={options(product.finishes)} /> : null}
           <Toggle label="Two-sided" hint={product.doubleSidedPercent ? `Printing on the back, +${product.doubleSidedPercent}%` : "Printing on the back"} checked={doubleSided} onChange={setDoubleSided} />
           <Toggle label="Proof first" hint="We email a proof for approval before printing" checked={proofRequired} onChange={setProofRequired} />
+          <div className="grid gap-2 sm:col-span-2">
+            <Label htmlFor="cfg-files">Artwork (PDF preferred, up to 20 MB each)</Label>
+            <label htmlFor="cfg-files" className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-400 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-100 ${uploading ? "pointer-events-none opacity-60" : ""}`}>
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{uploading || "Choose files"}
+            </label>
+            <input id="cfg-files" type="file" multiple accept={FILE_TYPES} className="sr-only" disabled={Boolean(uploading)} onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+            {files.length ? <ul className="grid gap-1">{files.map((f) => (
+              <li key={f.id} className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm"><span className="min-w-0 truncate"><Paperclip className="mr-1 inline h-3.5 w-3.5" />{f.name} <span className="text-slate-500">· {fileSize(f.size)}</span></span>
+                <button type="button" aria-label={`Remove ${f.name}`} className="grid h-9 w-9 flex-none place-items-center rounded-lg border hover:bg-slate-50" onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}><X className="h-4 w-4" /></button></li>))}</ul> : <p className="text-xs text-slate-500">No file yet. You can order without one for a repeat job, or send it later.</p>}
+            {uploadError ? <Notice tone="error">{uploadError}</Notice> : null}
+          </div>
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="cfg-notes">Notes for this item (optional)</Label><Textarea id="cfg-notes" rows={2} className="rounded-2xl text-base" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What changed since last time, trim, folding…" /></div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
           <div className="text-sm text-slate-600">Price <span className="text-lg font-semibold text-slate-900">{usd(price)}</span>{price === null ? <span className="block text-xs">Not on the price list — Shulman will confirm.</span> : null}</div>
           <div className="flex gap-2">
             <Button variant="outline" className="h-11 rounded-2xl" onClick={onClose}>Cancel</Button>
-            <Button className="h-11 rounded-2xl" onClick={() => onAdd({ key: newId(), productId: product.id, name: product.name, quantity, size, stock, finish, doubleSided, proofRequired, notes, price })}><ShoppingCart className="mr-2 h-4 w-4" />Add to order</Button>
+            <Button className="h-11 rounded-2xl" disabled={Boolean(uploading)} onClick={() => onAdd({ key: newId(), productId: product.id, name: product.name, quantity, size, stock, finish, doubleSided, proofRequired, notes, price, files })}><ShoppingCart className="mr-2 h-4 w-4" />Add to order</Button>
           </div>
         </div>
       </motion.div>
@@ -350,7 +376,7 @@ function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; cat
         const reorder = order.lines.flatMap((line) => {
           const product = catalog.products.find((p) => p.id === line.productId);
           if (!product || !product.sizes.includes(line.size) || !product.quantities.includes(line.quantity)) return [];
-          return [{ key: newId(), productId: line.productId, name: product.name, quantity: line.quantity, size: line.size, stock: line.stock, finish: line.finish, doubleSided: line.doubleSided, proofRequired: line.proofRequired, notes: "", price: priceLine(product, line) }];
+          return [{ key: newId(), productId: line.productId, name: product.name, quantity: line.quantity, size: line.size, stock: line.stock, finish: line.finish, doubleSided: line.doubleSided, proofRequired: line.proofRequired, notes: "", price: priceLine(product, line), files: [] }];
         });
         return (
           <Card key={order.id} className="rounded-2xl">
@@ -371,6 +397,7 @@ function OrdersTab({ orders, catalog, onReorder }: { orders: Order[] | null; cat
                   <li key={i} className="rounded-xl border p-3 text-sm leading-snug">
                     <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{line.quantity.toLocaleString()} × {line.name}</span><span className="font-semibold">{usd(line.price)}</span></div>
                     <div className="text-slate-500">{[line.size, line.stock, line.finish && !/^none$/i.test(line.finish) ? line.finish : "", line.doubleSided ? "Two-sided" : ""].filter(Boolean).join(" · ")}</div>
+                    {line.files?.length ? <div className="text-slate-500"><Paperclip className="mr-1 inline h-3.5 w-3.5" />{line.files.map((f) => f.name).join(", ")}</div> : null}
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600"><span>{line.status}</span>
                       {line.tracking ? <a className="inline-flex items-center gap-1 font-medium text-slate-900 underline" href={trackingUrl(line.tracking)} target="_blank" rel="noopener"><Truck className="h-3.5 w-3.5" />Track {line.tracking}</a> : null}
                       {line.receivedBy ? <span>Received by {line.receivedBy}</span> : null}</div>

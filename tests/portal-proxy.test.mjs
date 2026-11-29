@@ -43,3 +43,15 @@ test('says it is not connected when no backend is set or the setting is unsafe; 
   const response = await proxy(new Request(SITE + '/api/portal/session'));
   assert.equal(response.status, 503); assert.match((await response.json()).error, /temporarily unavailable/);
 });
+
+test('artwork parts are forwarded as PUT only for uploads, with a size limit', async () => {
+  const calls = [];
+  const proxy = await proxyWith('https://backend.example', async (url, init) => { calls.push({url: String(url), init}); return new Response('{"received":3}', {headers: {'content-type': 'application/json'}}); });
+  const put = (action, body, origin = SITE) => proxy(new Request(SITE + '/api/portal/' + action + '?id=abc&part=0', {method: 'PUT', headers: {origin, 'content-type': 'application/octet-stream'}, body}));
+  assert.equal((await put('upload', new Uint8Array([1, 2, 3]))).status, 200);
+  assert.equal(calls[0].url, 'https://backend.example/api/portal/upload?id=abc&part=0'); assert.equal(calls[0].init.method, 'PUT'); assert.equal(calls[0].init.body.byteLength, 3);
+  assert.equal((await put('orders', new Uint8Array([1]))).status, 405);
+  assert.equal((await put('upload', new Uint8Array([1]), 'https://evil.example')).status, 403);
+  assert.equal((await put('upload', new Uint8Array(3 * 1024 * 1024 + 1))).status, 413);
+  assert.equal(calls.length, 1);
+});
