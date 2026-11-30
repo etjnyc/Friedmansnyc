@@ -27,6 +27,7 @@ import {
   RESTAURANT_PROFILES,
   RestaurantProfile,
 } from "./restaurantProfiles";
+import { restaurantPhotos } from "./restaurantPhotos";
 import {
   HistoricalProduct,
   historicalProductsForRestaurant,
@@ -62,45 +63,23 @@ function Metric({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function RestaurantGraphic({ profile, compact = false }: { profile: RestaurantProfile; compact?: boolean }) {
-  const { theme } = profile;
-  const id = `pattern-${profile.id.replace(/[^a-z0-9]/gi, "-")}`;
-  let shape: React.ReactNode;
-  switch (theme.graphic) {
-    case "dots":
-      shape = <><circle cx="8" cy="8" r="3" fill={theme.accent} /><circle cx="24" cy="24" r="3" fill={theme.secondary} /></>;
-      break;
-    case "grid":
-      shape = <><path d="M0 0H32M0 16H32M0 32H32M0 0V32M16 0V32M32 0V32" stroke={theme.secondary} strokeWidth="2" /><rect x="2" y="2" width="7" height="7" fill={theme.accent} /></>;
-      break;
-    case "stripes":
-      shape = <><path d="M-8 32L32-8M0 40L40 0M8 48L48 8" stroke={theme.secondary} strokeWidth="7" /><path d="M-4 32L32-4" stroke={theme.accent} strokeWidth="2" /></>;
-      break;
-    case "waves":
-      shape = <><path d="M-4 8 Q4 0 12 8 T28 8 T44 8" fill="none" stroke={theme.secondary} strokeWidth="4" /><path d="M-4 24 Q4 16 12 24 T28 24 T44 24" fill="none" stroke={theme.accent} strokeWidth="3" /></>;
-      break;
-    case "rings":
-      shape = <><circle cx="16" cy="16" r="13" fill="none" stroke={theme.secondary} strokeWidth="5" /><circle cx="16" cy="16" r="5" fill="none" stroke={theme.accent} strokeWidth="3" /></>;
-      break;
-    case "blocks":
-      shape = <><rect x="0" y="0" width="15" height="15" fill={theme.secondary} /><rect x="17" y="17" width="15" height="15" fill={theme.accent} /><rect x="19" y="1" width="11" height="11" fill={theme.primary} opacity=".3" /></>;
-      break;
-    case "chevrons":
-      shape = <><path d="M-2 2L14 16L-2 30M14 2L30 16L14 30M30 2L46 16L30 30" fill="none" stroke={theme.secondary} strokeWidth="6" /><path d="M6 2L22 16L6 30" fill="none" stroke={theme.accent} strokeWidth="2" /></>;
-      break;
-    case "rays":
-      shape = <><path d="M16 16L16-8M16 16L40 16M16 16L16 40M16 16L-8 16M16 16L34-2M16 16L34 34M16 16L-2 34M16 16L-2-2" stroke={theme.secondary} strokeWidth="5" /><circle cx="16" cy="16" r="5" fill={theme.accent} /></>;
-      break;
-    default:
-      shape = <><path d="M2 30V16a14 14 0 0 1 28 0v14" fill="none" stroke={theme.secondary} strokeWidth="5" /><path d="M9 30V17a7 7 0 0 1 14 0v13" fill="none" stroke={theme.accent} strokeWidth="3" /></>;
-  }
+function RestaurantPhoto({ profile, variant = "detail" }: {
+  profile: RestaurantProfile;
+  variant?: "hero" | "thumbnail" | "detail";
+}) {
+  const photo = restaurantPhotos[profile.id];
   return (
-    <div className={`overflow-hidden ${compact ? "h-12 w-24 rounded-lg" : "h-28 w-full rounded-2xl"}`} style={{ backgroundColor: theme.primary }} aria-hidden="true">
-      <svg className="h-full w-full" viewBox="0 0 320 112" preserveAspectRatio="none">
-        <defs><pattern id={id} width="32" height="32" patternUnits="userSpaceOnUse">{shape}</pattern></defs>
-        <rect width="320" height="112" fill={`url(#${id})`} opacity="0.72" />
-        <path d="M0 90 C65 45, 110 125, 185 72 S280 40, 340 82 L340 120 L0 120Z" fill={theme.accent} opacity="0.26" />
-      </svg>
+    <div className={"restaurant-photo restaurant-photo--" + variant} style={{ backgroundColor: profile.theme.secondary }}>
+      {photo && (
+        <img
+          key={photo.file}
+          src={"/restaurant-photos/" + photo.file}
+          alt={variant === "thumbnail" ? "" : photo.alt}
+          loading={variant === "hero" ? "eager" : "lazy"}
+          decoding="async"
+          style={photo.position ? { objectPosition: photo.position } : undefined}
+        />
+      )}
     </div>
   );
 }
@@ -224,22 +203,26 @@ export default function ShulmanRestaurantPortalV3() {
   return (
     <div className="min-h-screen text-slate-900" style={{ backgroundColor: profile.theme.surface }}>
       <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur" style={{ borderColor: profile.theme.secondary }}>
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <RestaurantGraphic profile={profile} compact />
-            <div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <RestaurantPhoto profile={profile} variant="thumbnail" />
+            <div className="min-w-0">
               <div className="text-sm font-black tracking-[0.14em]">SHULMAN PAPER</div>
-              <div className="text-xs text-slate-500">{profile.name} ordering portal</div>
+              <div className="truncate text-xs text-slate-500">{profile.name} ordering portal</div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {user.role === "admin" && (
-              <select className="hidden max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm md:block" value={activeRestaurantId} onChange={(e) => setActiveRestaurantId(e.target.value)}>
-                {allowedProfiles.map((r) => <option key={r.id} value={r.id}>{r.name} — {r.address}</option>)}
+          {user.role === "admin" && (
+            <label className="order-last w-full min-w-0 md:order-none md:w-auto">
+              <span className="sr-only">Restaurant location</span>
+              <select className="w-full max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base md:max-w-sm md:text-sm"
+                value={activeRestaurantId} onChange={(event) => setActiveRestaurantId(event.target.value)}>
+                {allowedProfiles.map((restaurant) => (
+                  <option key={restaurant.id} value={restaurant.id}>{restaurant.name} — {restaurant.address}</option>
+                ))}
               </select>
-            )}
-            <Button variant="outline" onClick={signOut}>Sign out</Button>
-          </div>
+            </label>
+          )}
+          <Button className="shrink-0" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
         <div className="h-1" style={{ background: `linear-gradient(90deg, ${profile.theme.primary}, ${profile.theme.accent}, ${profile.theme.secondary})` }} />
       </header>
@@ -373,7 +356,7 @@ function RestaurantLogin({ onAuthenticated }: { onAuthenticated: (user: PortalUs
         <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
           <Card className="shadow-2xl"><CardHeader><CardTitle>Restaurant sign in</CardTitle><CardDescription>Use the unique login ID and password assigned to your location.</CardDescription></CardHeader><CardContent><form className="space-y-4" onSubmit={signIn}><div><Label>Login ID</Label><Input autoComplete="username" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="restaurant login" /></div><div><Label>Password</Label><Input autoComplete="current-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>{error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}<Button className="w-full" disabled={loading || !loginId || !password}>{loading ? "Signing in…" : "Sign in"}</Button></form></CardContent></Card>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4">
-            {RESTAURANT_PROFILES.slice(0, 16).map((profile) => <div key={profile.id} className="rounded-xl bg-white/5 p-2"><RestaurantGraphic profile={profile} compact /><div className="mt-2 truncate text-[10px] font-medium text-slate-300">{profile.name}</div></div>)}
+            {RESTAURANT_PROFILES.slice(0, 16).map((profile) => <div key={profile.id} className="rounded-xl bg-white/5 p-2"><RestaurantPhoto profile={profile} variant="thumbnail" /><div className="mt-2 truncate text-[10px] font-medium text-slate-300">{profile.name}</div></div>)}
           </div>
         </div>
       </div>
@@ -385,14 +368,14 @@ function RestaurantHero({ profile, history }: { profile: RestaurantProfile; hist
   const lastInvoice = history[0];
   return (
     <section className="mb-6 overflow-hidden rounded-2xl border border-white/70 bg-white/90 shadow-sm">
-      <div className="grid md:grid-cols-[1.6fr_1fr]">
+      <div className="grid md:grid-cols-[1.3fr_1fr]">
         <div className="p-6">
           <div className="text-xs font-bold uppercase tracking-[0.2em]" style={{ color: profile.theme.primary }}>Ordering for</div>
           <h1 className="mt-2 text-3xl font-black tracking-tight">{profile.name}</h1>
           <p className="mt-1 text-sm text-slate-600">{profile.address}</p>
           <div className="mt-5 flex flex-wrap gap-2"><span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: profile.theme.secondary, color: profile.theme.primary }}>Login: {profile.loginId}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{history.length} prior billed jobs</span>{lastInvoice?.invoiceDate && <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Latest invoice {lastInvoice.invoiceDate}</span>}</div>
         </div>
-        <RestaurantGraphic profile={profile} />
+        <RestaurantPhoto profile={profile} variant="hero" />
       </div>
     </section>
   );
@@ -475,5 +458,29 @@ function ProductionPreview({ item, onRemove }: { item: CartItem; onRemove: () =>
 }
 
 function AccountPanel({ profile }: { profile: RestaurantProfile }) {
-  return <div className="grid gap-5 lg:grid-cols-[1.15fr_.85fr]"><Card><CardHeader><CardTitle>Location profile</CardTitle><CardDescription>This account is locked to its restaurant and historical catalog.</CardDescription></CardHeader><CardContent><div className="grid gap-4 sm:grid-cols-2"><div><div className="text-xs font-bold uppercase tracking-wider text-slate-500">Restaurant</div><div className="mt-1 font-semibold">{profile.name}</div></div><div><div className="text-xs font-bold uppercase tracking-wider text-slate-500">Login ID</div><div className="mt-1 font-mono text-sm">{profile.loginId}</div></div><div className="sm:col-span-2"><div className="text-xs font-bold uppercase tracking-wider text-slate-500">Delivery address</div><div className="mt-1 text-sm">{profile.address}</div></div></div></CardContent></Card><Card><CardHeader><CardTitle>Restaurant visual identity</CardTitle><CardDescription>Unique portal palette and graphic motif assigned to this location.</CardDescription></CardHeader><CardContent><RestaurantGraphic profile={profile} /><div className="mt-4 flex gap-2">{[profile.theme.primary, profile.theme.secondary, profile.theme.accent].map((color) => <div key={color} className="h-9 flex-1 rounded-lg border border-black/5" style={{ backgroundColor: color }} title={color} />)}</div></CardContent></Card></div>;
+  const photo = restaurantPhotos[profile.id];
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1.15fr_.85fr]">
+      <Card>
+        <CardHeader><CardTitle>Location profile</CardTitle></CardHeader>
+        <CardContent>
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div><dt className="text-sm text-slate-600">Restaurant</dt><dd className="mt-1 font-semibold">{profile.name}</dd></div>
+            <div><dt className="text-sm text-slate-600">Login ID</dt><dd className="mt-1 font-mono text-sm">{profile.loginId}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-sm text-slate-600">Delivery address</dt><dd className="mt-1 text-sm">{profile.address}</dd></div>
+          </dl>
+        </CardContent>
+      </Card>
+      {photo && (
+        <Card>
+          <CardHeader><CardTitle>Restaurant photo</CardTitle></CardHeader>
+          <CardContent>
+            <RestaurantPhoto profile={profile} />
+            <a className="inline-block text-sm font-semibold text-slate-700 underline underline-offset-4"
+              href={photo.source} target="_blank" rel="noreferrer">View photo source</a>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
 }
