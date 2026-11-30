@@ -222,6 +222,7 @@ export default function ShulmanRestaurantPortalV3() {
               </select>
             </label>
           )}
+          <a className="inline-flex h-9 shrink-0 items-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800" href={`/ordering/?location=${encodeURIComponent(profile.id)}`}>Print ordering</a>
           <Button className="shrink-0" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
         <div className="h-1" style={{ background: `linear-gradient(90deg, ${profile.theme.primary}, ${profile.theme.accent}, ${profile.theme.secondary})` }} />

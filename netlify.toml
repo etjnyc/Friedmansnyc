@@ -1,6 +1,30 @@
 [build]
-  command = "npm run build"
+  command = "npm run build && npm --prefix ordering ci --no-audit --no-fund && npm --prefix ordering run build"
   publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/ordering/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    X-Frame-Options = "DENY"
+
+[[redirects]]
+  from = "/admin"
+  to = "https://shulmanpaper.netlify.app/estimate?view=portal-catalog&group=friedmans"
+  status = 302
+
+[[redirects]]
+  from = "/ordering"
+  to = "/ordering/index.html"
+  status = 200
 
 [[redirects]]
   from = "/*"
