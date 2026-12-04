@@ -1,3 +1,9 @@
+[[redirects]]
+  from = "/"
+  to = "/portal-directory.html"
+  status = 200
+  force = true
+
 [build]
   command = "npm run build && npm --prefix ordering ci --no-audit --no-fund && npm --prefix ordering run build"
   publish = "dist"
@@ -25,6 +31,12 @@
   from = "/ordering"
   to = "/ordering/index.html"
   status = 200
+
+[[redirects]]
+  from = "/portal/*"
+  to = "/friedmans-customer-preview.html?restaurant_id=:splat"
+  status = 200
+  force = true
 
 [[redirects]]
   from = "/*"
